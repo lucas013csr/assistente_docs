@@ -1,45 +1,38 @@
 # Sabiá
 
-Um assistente que responde perguntas com base em textos que você mesmo envia — em vez de "chutar" uma resposta genérica, ele busca os trechos mais relevantes do que você já subiu e responde citando de onde tirou a informação.
+Assistente que responde perguntas com base em textos que você mesmo envia. Em vez de dar uma resposta genérica, ele busca os trechos mais relevantes do que foi enviado e responde citando de onde tirou a informação.
 
-O nome é uma brincadeira com "saber" — sabiá também é um pássaro bem brasileiro, então caiu bem pro projeto.
+O nome veio de "saber" mesmo - (e Sabiá foi o trocadilho com o passaro que meu amigo sugeriu)
 
-## Por que fiz esse projeto
+## Por que fiz
 
-Queria entender na prática como funciona RAG (Retrieval-Augmented Generation), que é basicamente a técnica por trás da maioria dos produtos de IA que "conversam com seus documentos" hoje em dia. Em vez de só ler sobre o assunto, decidi implementar um pipeline completo do zero: da ingestão do texto até a resposta final.
+Queria entender RAG (Retrieval-Augmented Generation) na prática, não só ler artigo sobre o assunto. É basicamente a técnica por trás da maioria dos produtos que hoje "conversam com seus documentos" — então em vez de ficar só na teoria, implementei o pipeline inteiro: da ingestão do texto até a resposta final saindo pro usuário.
 
-## Como funciona, por baixo dos panos
+## Como funciona
 
-1. Você envia um texto com um título.
-2. O texto é dividido em pedaços menores (chunks), porque modelos de embedding trabalham melhor com blocos pequenos do que com um texto gigante de uma vez.
-3. Cada pedaço vira um vetor numérico (embedding) via API do Gemini — esse vetor representa o "significado" daquele trecho.
-4. Os vetores são salvos no PostgreSQL, usando a extensão `pgvector`, que permite comparar vetores por similaridade direto em SQL.
-5. Quando você faz uma pergunta, ela também vira um vetor, e o banco encontra os pedaços de texto mais parecidos com essa pergunta.
-6. Esses pedaços viram o "contexto", que é enviado pro Gemini junto com a pergunta — e é o modelo quem escreve a resposta final, baseada só nesse contexto.
+Você manda um texto com um título. Esse texto é dividido em pedaços menores (chunks) — modelos de embedding não lidam bem com blocos gigantes de uma vez, então melhor quebrar. Cada chunk vira um vetor numérico via API do Gemini, que representa o "significado" daquele trecho.
 
-Ou seja: a busca por similaridade acontece no banco, e a geração de linguagem natural fica por conta do LLM. São duas peças diferentes trabalhando juntas.
+Esses vetores vão pro PostgreSQL, usando a extensão `pgvector`, que compara vetores por similaridade direto em SQL — sem precisar de um banco vetorial separado tipo Pinecone.
+
+Quando alguém pergunta algo, a pergunta também vira vetor, o banco acha os chunks mais parecidos, e esses chunks viram o contexto que vai junto com a pergunta pro Gemini gerar a resposta final.
+
+Resumindo: a busca por similaridade é o banco fazendo, e escrever a resposta em linguagem natural é o LLM fazendo. Duas peças separadas, cada uma no que faz melhor.
 
 ## Stack
 
-- **Backend:** Node.js + Express
-- **Banco:** PostgreSQL + pgvector (rodando via Docker)
-- **Embeddings:** Google Gemini (`gemini-embedding-001`)
-- **Geração de resposta:** Google Gemini (`gemini-2.5-flash`)
-- **Frontend:** React + Vite
-
-Optei por usar só a API do Gemini (embeddings + geração) porque o tier gratuito do Google AI Studio não exige cartão de crédito, o que facilita rodar e testar o projeto sem custo.
+Node.js + Express no backend, PostgreSQL com pgvector rodando em Docker, React + Vite no front. Pra IA, usei só Gemini (embeddings com `gemini-embedding-001`, resposta com `gemini-2.5-flash`) — o tier gratuito do Google AI Studio não pede cartão, então dava pra testar bastante sem gastar nada.
 
 ## Rodando localmente
 
-### 1. Suba o banco de dados
+Sobe o banco primeiro:
 
 ```bash
 docker compose up -d
 ```
 
-Isso já cria o banco, ativa a extensão `pgvector` e roda o schema automaticamente (veja `schema.sql`).
+Isso já cria o banco, ativa o pgvector e roda o schema sozinho (dá uma olhada no `schema.sql` se quiser ver a estrutura).
 
-### 2. Configure o backend
+Depois o backend:
 
 ```bash
 cd server
@@ -47,17 +40,15 @@ npm install
 cp .env.example .env
 ```
 
-Edite o `.env` e coloque sua chave do Gemini (gerada em [aistudio.google.com/apikey](https://aistudio.google.com/apikey), sem precisar de cartão de crédito).
+Cola sua chave do Gemini no `.env` (pega uma de graça em aistudio.google.com/apikey). Aí:
 
 ```bash
 npm run dev
 ```
 
-O servidor sobe em `http://localhost:3001`.
+Sobe em `localhost:3001`.
 
-### 3. Configure o frontend
-
-Em outro terminal:
+E o front, em outro terminal:
 
 ```bash
 cd client
@@ -65,16 +56,18 @@ npm install
 npm run dev
 ```
 
-A interface abre em `http://localhost:5173`.
+Abre em `localhost:5173`.
 
-## Decisões que tomei (e por quê)
+## Algumas decisões (e o porquê)
 
-- **Chunking por tamanho fixo, com overlap:** existem formas mais sofisticadas de dividir texto (por parágrafo, por sentença semântica), mas pra um MVP, dividir por caracteres com uma pequena sobreposição já evita cortar uma ideia no meio, sem precisar de bibliotecas extras.
-- **Uma única API de IA (Gemini) para tudo:** dava pra usar provedores diferentes para embeddings e geração de resposta (é bem comum ver isso em produção), mas optei por manter só o Gemini nas duas pontas para simplificar o setup e aproveitar o tier gratuito sem precisar gerenciar chaves de múltiplos serviços.
-- **Sem autenticação de usuário:** pra manter o escopo focado no que realmente importa (o pipeline de RAG em si). Numa versão futura, isso entraria junto com separação de documentos por usuário.
+O chunking é por tamanho fixo de caractere, com uma pequena sobreposição entre os pedaços. Dava pra fazer algo mais esperto, dividindo por parágrafo ou por sentença semântica, mas pra um MVP isso resolve bem e evita cortar uma ideia no meio sem precisar de biblioteca extra.
 
-## Próximos passos (se eu continuar evoluindo)
+Não tem autenticação de usuário — o foco aqui era o pipeline de RAG em si, não construir um sistema multiusuário completo. Ficou como próximo passo.
 
-- Upload de PDF direto, em vez de só colar texto
-- Histórico de conversas persistido (hoje é só na memória do navegador)
-- Chunking mais inteligente, respeitando estrutura do texto
+Também optei por usar só o Gemini nas duas pontas (embedding e geração), em vez de misturar provedores diferentes como é comum ver em produção. Simplifica o setup e evita gerenciar chave de mais de um serviço.
+
+## O que falta / ideias pra continuar
+
+- Upload de PDF direto (hoje só aceita colar texto)
+- Guardar o histórico de conversa (atualmente é só na memória do navegador, some se recarregar a página)
+- Chunking mais esperto, respeitando a estrutura do texto em vez de cortar por tamanho fixo
