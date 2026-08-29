@@ -1,0 +1,17 @@
+# dependências
+node_modules/
+
+# variáveis de ambiente
+.env
+
+# build
+dist/
+build/
+
+# logs
+*.log
+npm-debug.log*
+
+# sistema
+.DS_Store
+Thumbs.db
